@@ -83,6 +83,7 @@ module.exports = {
         'fade-in': 'fadeIn 0.5s ease-in-out',
         'slide-up': 'slideUp 0.5s ease-out',
         'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+        'pulse-border': 'pulseBorder 2s ease-in-out infinite',
       },
       keyframes: {
         fadeIn: {
@@ -92,6 +93,10 @@ module.exports = {
         slideUp: {
           '0%': { transform: 'translateY(20px)', opacity: '0' },
           '100%': { transform: 'translateY(0)', opacity: '1' },
+        },
+        pulseBorder: {
+          '0%, 100%': { borderColor: 'rgba(56, 189, 248, 0.6)', boxShadow: '0 0 8px rgba(56, 189, 248, 0.3)' },
+          '50%': { borderColor: 'rgba(56, 189, 248, 1)', boxShadow: '0 0 20px rgba(56, 189, 248, 0.6)' },
         },
       },
     },

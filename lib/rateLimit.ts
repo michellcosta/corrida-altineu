@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server'
 import { createHash } from 'crypto'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
 const RATE_LIMIT_SALT = process.env.RATE_LIMIT_SALT || 'corrida-altineu-rate-limit-salt-v1'
 
@@ -23,6 +24,42 @@ export function getClientIp(request: NextRequest): string {
   const realIp = request.headers.get('x-real-ip')
   if (realIp) return realIp.trim()
   return '127.0.0.1'
+}
+
+/**
+ * Rate limit por IP na tabela buscar_rate_limit, com contador separado por escopo.
+ * Retorna false quando o limite da janela foi atingido.
+ */
+export async function checkRateLimit(
+  supabase: SupabaseClient,
+  scope: string,
+  ip: string,
+  max: number,
+  windowMs: number
+): Promise<boolean> {
+  const key = `${scope}:${hashIp(ip)}`
+  const { data: row, error: readError } = await supabase
+    .from('buscar_rate_limit')
+    .select('count, window_start')
+    .eq('ip_hash', key)
+    .maybeSingle()
+  if (readError) console.error('Erro ao ler rate limit:', readError)
+
+  const windowStart = row?.window_start ? new Date(row.window_start).getTime() : 0
+  const expired = Date.now() - windowStart > windowMs
+  const count = expired ? 0 : row?.count ?? 0
+  if (count >= max) return false
+
+  const { error: writeError } = await supabase.from('buscar_rate_limit').upsert(
+    {
+      ip_hash: key,
+      count: count + 1,
+      window_start: expired ? new Date().toISOString() : row?.window_start,
+    },
+    { onConflict: 'ip_hash' }
+  )
+  if (writeError) console.error('Erro ao gravar rate limit:', writeError)
+  return true
 }
 
 /**

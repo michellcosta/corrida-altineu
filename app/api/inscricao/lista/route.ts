@@ -3,29 +3,77 @@ import { unstable_noStore } from 'next/cache'
 import { createClient, createServiceClient } from '@/lib/supabase/serverClient'
 import { getCountryLabel } from '@/lib/countries'
 import { CURRENT_EVENT_YEAR } from '@/lib/eventYear'
-import { formatDateOnly } from '@/lib/formatDate'
+import { normalizeDocument } from '@/lib/document'
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit'
 import { fetchAllRows } from '@/lib/supabase/fetchAllRows'
 
 export const dynamic = 'force-dynamic'
 
-const REGISTRATION_SELECT = `
+const ADMIN_REGISTRATION_SELECT = `
   id, athlete_id, category_id, registration_number, confirmation_code, status, payment_status, bib_number, notes,
   athlete:athletes(id, full_name, email, phone, birth_date, gender, city, state, country, team_name, tshirt_size, document_number)
 `
 
+/** Só o necessário para a lista pública (sem e-mail, telefone ou observações). */
+const PUBLIC_REGISTRATION_SELECT = `
+  id, athlete_id, category_id, registration_number, confirmation_code, status,
+  athlete:athletes(full_name, birth_date, gender, city, state, country, document_number)
+`
+
+const SEARCH_RATE_LIMIT_MAX = 30
+const SEARCH_RATE_LIMIT_WINDOW_MS = 60 * 1000
+/** Abaixo disso não é um CPF/RG completo. */
+const MIN_DOCUMENT_DIGITS = 7
+
 async function fetchAllEventRegistrations(
   supabaseService: ReturnType<typeof createServiceClient>,
   eventId: string,
-  ascending: boolean
-) {
-  return fetchAllRows((from, to) =>
+  isAdmin: boolean
+): Promise<Record<string, unknown>[]> {
+  return fetchAllRows<Record<string, unknown>>((from, to) =>
     supabaseService
       .from('registrations')
-      .select(REGISTRATION_SELECT)
+      .select(isAdmin ? ADMIN_REGISTRATION_SELECT : PUBLIC_REGISTRATION_SELECT)
       .eq('event_id', eventId)
-      .order('registered_at', { ascending })
+      .order('registered_at', { ascending: !isAdmin })
+      .order('id')
       .range(from, to)
+      .returns<Record<string, unknown>[]>()
   )
+}
+
+/**
+ * Cache em memória (por instância) da lista pública: evita reler todas as inscrições
+ * a cada acesso. Contém documentos, então nunca deve ir para cache persistente.
+ */
+const PUBLIC_CACHE_TTL_MS = 30 * 1000
+let publicCache: {
+  eventId: string
+  expiresAt: number
+  rows: Promise<Record<string, unknown>[]>
+} | null = null
+
+function getPublicRegistrations(
+  supabaseService: ReturnType<typeof createServiceClient>,
+  eventId: string
+) {
+  if (publicCache && publicCache.eventId === eventId && publicCache.expiresAt > Date.now()) {
+    return publicCache.rows
+  }
+  const rows = fetchAllEventRegistrations(supabaseService, eventId, false)
+  const entry = { eventId, expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS, rows }
+  publicCache = entry
+  // Falha não fica em cache
+  rows.catch(() => {
+    if (publicCache === entry) publicCache = null
+  })
+  return rows
+}
+
+/** Idade que o atleta completa no ano do evento (mesma regra das categorias). */
+function ageInEventYear(birthDate: string | number | null | undefined): number | null {
+  const year = Number(/^(\d{4})-/.exec(String(birthDate ?? ''))?.[1])
+  return year ? CURRENT_EVENT_YEAR - year : null
 }
 
 /** Top N exibido na lista pública (municípios BR e países). */
@@ -124,6 +172,22 @@ export async function GET(request: NextRequest) {
 
     const supabaseService = createServiceClient()
 
+    if (!isAdmin && search) {
+      const allowed = await checkRateLimit(
+        supabaseService,
+        'lista',
+        getClientIp(request),
+        SEARCH_RATE_LIMIT_MAX,
+        SEARCH_RATE_LIMIT_WINDOW_MS
+      )
+      if (!allowed) {
+        return NextResponse.json(
+          { error: 'Muitas buscas. Aguarde um minuto e tente novamente.' },
+          { status: 429 }
+        )
+      }
+    }
+
     const { data: event } = await supabaseService
       .from('events')
       .select('id, edition')
@@ -160,11 +224,9 @@ export async function GET(request: NextRequest) {
 
     let regsRaw: Record<string, unknown>[]
     try {
-      regsRaw = await fetchAllEventRegistrations(
-        supabaseService,
-        event.id,
-        !isAdmin
-      )
+      regsRaw = isAdmin
+        ? await fetchAllEventRegistrations(supabaseService, event.id, true)
+        : await getPublicRegistrations(supabaseService, event.id)
     } catch (error) {
       console.error('Erro ao listar inscritos:', error)
       return NextResponse.json({ error: 'Erro ao listar inscritos' }, { status: 500 })
@@ -222,7 +284,7 @@ export async function GET(request: NextRequest) {
         confirmation_code: r.confirmation_code ?? null,
         status: r.status,
         full_name: athlete?.full_name ?? '',
-        birth_date: formatDateOnly(athlete?.birth_date) || null,
+        age: ageInEventYear(athlete?.birth_date),
         document_number: athlete?.document_number ?? null,
         category_id: r.category_id,
         category_slug: cat?.slug ?? 'outros',
@@ -230,19 +292,19 @@ export async function GET(request: NextRequest) {
       }
     })
 
-    // Filtro de busca: nome, CPF/RG ou código (document_number não é retornado na resposta)
+    // Filtro de busca: nome, código ou CPF/RG completo.
+    // Documento só por igualdade: busca parcial permitiria descobrir o CPF de um inscrito.
     let regsToUse = confirmedRegs
     if (search) {
       const term = search.toLowerCase().trim()
-      const termDigits = search.replace(/\D/g, '')
+      const termDocument = /^[\d.\-\/\s]+x?$/i.test(search) ? normalizeDocument(search) : ''
       regsToUse = confirmedRegs.filter((r) => {
         if (r.full_name?.toLowerCase().includes(term)) return true
         if (r.confirmation_code?.toLowerCase() === term) return true
-        if (termDigits.length >= 4 && r.document_number) {
-          const docDigits = String(r.document_number).replace(/\D/g, '')
-          if (docDigits.includes(termDigits) || termDigits.includes(docDigits)) return true
-        }
-        return false
+        return (
+          termDocument.length >= MIN_DOCUMENT_DIGITS &&
+          normalizeDocument(String(r.document_number ?? '')) === termDocument
+        )
       })
     }
 
@@ -269,7 +331,7 @@ export async function GET(request: NextRequest) {
             id: i.id,
             registration_number: i.registration_number,
             full_name: i.full_name,
-            birth_date: i.birth_date,
+            age: i.age,
           })),
         }
       })
@@ -305,7 +367,7 @@ export async function GET(request: NextRequest) {
             id: i.id,
             registration_number: i.registration_number,
             full_name: i.full_name,
-            birth_date: i.birth_date,
+            age: i.age,
           })),
         })
       }
@@ -313,28 +375,10 @@ export async function GET(request: NextRequest) {
 
     const rankings = buildPublicRankings(allRegs, athleteMap, isConfirmed)
 
-    const debug = searchParams.get('_debug') === '1'
-    const payload: Record<string, unknown> = {
+    const payload = {
       data: categories,
       edition: event.edition ?? 51,
       rankings,
-    }
-    if (debug) {
-      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
-      const projectRef = supabaseUrl.match(/https:\/\/([^.]+)\.supabase\.co/)?.[1] ?? '?'
-      payload._debug = {
-        supabaseProjectRef: projectRef,
-        totalRegs: allRegs.length,
-        confirmedCount: confirmedRegs.length,
-        categoriesFromDb: categoriesList.length,
-        regs: allRegs.map((r) => ({
-          registration_number: r.registration_number,
-          status: r.status,
-          category_id: r.category_id,
-          category_slug: r.category_id ? catMap.get(r.category_id)?.slug : null,
-          isConfirmed: isConfirmed(r.status),
-        })),
-      }
     }
 
     return NextResponse.json(payload, {
@@ -346,7 +390,7 @@ export async function GET(request: NextRequest) {
   } catch (err: unknown) {
     console.error('Erro:', err)
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Erro interno' },
+      { error: 'Erro interno' },
       { status: 500 }
     )
   }

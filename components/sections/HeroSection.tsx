@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import Image from 'next/image'
 import { Calendar, MapPin, Trophy } from 'lucide-react'
 import { useMemo } from 'react'
 import { RACE_CONFIG } from '@/lib/constants'
@@ -79,6 +80,26 @@ export default function HeroSection({ eventData, content }: HeroSectionProps) {
       </div>
 
       <div className="container-custom relative z-10 pt-12 pb-20">
+        {year === RACE_CONFIG.results.year && (
+          <div className="mb-8 flex justify-center">
+            <a
+              href={RACE_CONFIG.results.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex max-w-xs animate-pulse-border overflow-hidden rounded-2xl border-2 border-sky-400/60 shadow-lg shadow-sky-500/20 ring-1 ring-white/20 transition-all duration-300 hover:scale-105 hover:animate-none hover:border-sky-300 hover:shadow-xl hover:shadow-sky-400/30 active:scale-95 motion-reduce:animate-none motion-reduce:transition-none sm:max-w-sm"
+            >
+              <Image
+                src="/images/banner.webp"
+                alt={`Confira seu resultado e certificado da ${RACE_CONFIG.results.edition}ª edição (abre em nova aba)`}
+                width={1152}
+                height={600}
+                sizes="(min-width: 640px) 384px, 320px"
+                className="h-auto w-full"
+                priority
+              />
+            </a>
+          </div>
+        )}
         <div className="max-w-4xl">
           {badges.slice(0, 1).map((badge, index) => (
             <div

@@ -88,9 +88,10 @@ ORDER BY r.registered_at;
 - Consulta `registrations` para o evento do ano 2026
 - Filtra apenas status `confirmed` para a lista pública
 - Headers: `Cache-Control: no-store, no-cache, must-revalidate`
+- Busca por CPF/RG só com o documento completo, limitada a 30 buscas/min por IP
 - Rota: `dynamic = 'force-dynamic'`
 
-Não há cache de API configurado para essa rota.
+A lista pública fica 30 s em cache na memória do servidor; mudanças podem levar esse tempo para aparecer. O modo admin não usa cache.
 
 ---
 

@@ -10,6 +10,12 @@ export const RACE_CONFIG = {
   registrationCloseDate: '20 de junho de 2026',
   edition: 51,
   name: 'Corrida Rústica de Macuco',
+  // Banner de resultados na home: some sozinho quando o evento ativo passa para outro ano
+  results: {
+    year: 2026,
+    edition: 51,
+    url: 'https://esportecorrida.com.br/v3/resultado_.php?evt=2584',
+  },
   get raceDateFormatted() {
     return this.raceDate.toLocaleDateString('pt-BR', {
       day: '2-digit',

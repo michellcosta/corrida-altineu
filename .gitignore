@@ -43,6 +43,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# Claude Code (config local)
+.claude/
+
 # backups locais do banco (dados sensíveis)
 /backups/manual/
 

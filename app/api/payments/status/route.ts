@@ -73,14 +73,10 @@ export async function GET(request: NextRequest) {
         .eq('id', reg.id)
     }
 
-    const result: Record<string, unknown> = {
+    return NextResponse.json({
       status,
       expiresAt: payment.date_of_expiration ?? null,
-    }
-    if (request.nextUrl.searchParams.get('_debug') === '1') {
-      result._raw = payment
-    }
-    return NextResponse.json(result)
+    })
   } catch (err: unknown) {
     console.error('Erro ao verificar status:', err)
     return NextResponse.json(

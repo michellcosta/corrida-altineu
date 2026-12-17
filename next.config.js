@@ -1,14 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  images: {
-    domains: ['localhost'],
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: '**',
-      },
-    ],
-  },
+  // next/image só otimiza imagens locais. Para usar imagens externas, adicione o
+  // domínio exato em images.remotePatterns (nunca '**').
 }
 
 module.exports = nextConfig

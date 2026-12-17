@@ -23,7 +23,8 @@ interface Inscrito {
   id: string
   registration_number: string | null
   full_name: string
-  birth_date: string | null
+  /** Idade no ano do evento */
+  age: number | null
 }
 
 interface CategoryGroup {
@@ -247,7 +248,7 @@ export default function ListaInscritosClient() {
                     submitSearch()
                   }
                 }}
-                placeholder="Pesquisar por nome, CPF, RG ou código"
+                placeholder="Nome, código ou CPF/RG completo"
                 className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-gray-300 bg-white text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 maxLength={50}
                 enterKeyHint="search"
@@ -526,7 +527,7 @@ export default function ListaInscritosClient() {
                                   {ins.full_name}
                                 </span>
                                 <span className="text-gray-500 shrink-0 w-20 sm:w-24 text-right">
-                                  {ins.birth_date ?? '-'}
+                                  {ins.age != null ? `${ins.age} anos` : '-'}
                                 </span>
                               </div>
                             ))}
